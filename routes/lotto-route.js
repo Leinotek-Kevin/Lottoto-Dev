@@ -328,6 +328,7 @@ router.post("/update-newest", async (req, res) => {
 });
 
 //清除資料並重新抓取開獎資料
+//這是可以直接抓取最新的開獎資料的API , 與排程的抓取網址不同
 router.post("/crawer-newest", async (req, res) => {
   const result = await Newest.deleteMany();
   newestCrawer();
@@ -335,6 +336,7 @@ router.post("/crawer-newest", async (req, res) => {
 });
 
 //重置並爬蟲所有類型的歷史開獎紀錄
+//這是可以直接抓取歷史開獎紀錄的API , 與排程的抓取網址不同
 router.post("/crawer-record", async (req, res) => {
   recordCrawer();
   return res.status(200).send({ status: true, message: "爬蟲資料成功" });

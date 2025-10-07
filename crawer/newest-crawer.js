@@ -20,6 +20,7 @@ const drawUrls = [
 ];
 
 //傳入彩券類型
+//0：大樂透 1:威力彩 2:今彩539 3:三合彩 4:四合彩 5:三星彩 6:四星彩
 const analysis = async () => {
   try {
     //連結 mongoDB
@@ -58,16 +59,16 @@ async function getBigAndPowerInfo(url, type) {
     .eq(2)
     .text()
     .match(/(\d{4}\/\d{1,2}\/\d{1,2})/)[0];
+
   //開獎號碼
-  const number = $("span.title")
-    .eq(3)
-    .text()
-    .match(/(\d+(?:,\d+)*)/)[0];
+  const number = $("div.outer-ball div.inner-ball")
+    .slice(0, 7)
+    .map((i, el) => $(el).text().trim())
+    .get()
+    .join(",");
+
   //開獎特別號
-  const specialNumber = $("span.title")
-    .eq(3)
-    .text()
-    .match(/(\d+)$/)[0];
+  const specialNumber = $("div.outer-ball2b div.inner-ball").text().trim();
 
   upsertLotteryInfo({
     type,
@@ -87,11 +88,13 @@ async function get539Info(url, type) {
     .eq(1)
     .text()
     .match(/(\d{4}\/\d{1,2}\/\d{1,2})/)[0];
+
   //開獎號碼
-  const number = $("span.title")
-    .eq(2)
-    .text()
-    .match(/(\d+(?:,\d+)*)/)[0];
+  const number = $("div.outer-ball div.inner-ball")
+    .slice(0, 5)
+    .map((i, el) => $(el).text().trim())
+    .get()
+    .join(",");
 
   upsertLotteryInfo({
     type,
@@ -111,11 +114,25 @@ async function getStarInfo(url, type) {
     .eq(1)
     .text()
     .match(/(\d{4}\/\d{1,2}\/\d{1,2})/)[0];
+
   //開獎號碼
-  const number =
-    type == 5
-      ? $("span.title").eq(2).text().split("_")[0].split("").join(",")
-      : $("span.title").eq(2).text().split("_")[1].split("").join(",");
+  let number = "";
+
+  if (type == "5") {
+    //三星彩
+    number = $("div.outer-ball div.inner-ball")
+      .slice(0, 3)
+      .map((i, el) => $(el).text().trim())
+      .get()
+      .join(",");
+  } else {
+    //四星彩
+    number = $("div.outer-ball2b div.inner-ball")
+      .slice(0, 4)
+      .map((i, el) => $(el).text().trim())
+      .get()
+      .join(",");
+  }
 
   upsertLotteryInfo({
     type,
