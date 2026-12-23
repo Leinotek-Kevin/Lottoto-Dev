@@ -3,6 +3,7 @@ const Record = require("../models").record;
 const axios = require("axios");
 const cheerio = require("cheerio");
 const cloudmsg = require("../utils/cloudmsg-util");
+const { normalizeDate } = require("./record-crawer");
 
 const mongoose = require("mongoose");
 
@@ -145,6 +146,8 @@ async function getStarInfo(url, type) {
 
 const upsertLotteryInfo = async (data) => {
   let { type, prizeAmount, date, number, specialNumber } = data;
+  //統一成 YYYY/MM/DD，和歷史紀錄的格式一致
+  date = normalizeDate(date);
 
   //比對資料庫第一筆資料與目前開獎資料的年份
   const recordData = await Record.findOne({ type }).sort({ issue: -1 });
@@ -156,8 +159,9 @@ const upsertLotteryInfo = async (data) => {
 
   if (nowYear > recordYear) {
     //如果是跨年年份，就一定是新資料，將現年推算第一期期數
+    //  官方期號為 9 碼：民國年 3 碼 + 流水號 6 碼（例：116000001）
     console.log("已經跨年了");
-    const issue = (nowYear - 1911) * 100000 + 1;
+    const issue = String((nowYear - 1911) * 1000000 + 1);
     //將資料灌入 Newest Model
     updateNewestAndRecord({
       type,
@@ -200,10 +204,11 @@ const updateNewestAndRecord = async (data) => {
       setDefaultsOnInsert: true, // 插入時應用預設值
     });
 
-    await Record.create(data);
-    await Record.findOneAndDelete(
-      { type }, // 查找條件
-      { sort: { issue: 1 } } // 按 issue 升序排序
+    //歷史紀錄只增不減；以 { type, date } upsert 防止重複
+    await Record.findOneAndUpdate(
+      { type, date: data.date },
+      { $set: data },
+      { upsert: true, setDefaultsOnInsert: true }
     );
 
     cloudmsg.sendMsgToTopic("newest", data);
