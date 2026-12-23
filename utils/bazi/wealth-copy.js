@@ -35,6 +35,27 @@ const WHISPER_GENERAL = [
   "對自己好一點也是財",
 ];
 
+//幸運色的理由（20 字內）：依「當天五行 × 個人用神」的三種情況
+//  {day} 當天天干五行、{el} 選用的五行、{color} 幸運色名稱
+//  只談氣場、心情、穿搭；不可暗示號碼或顏色會讓人中獎
+const REASON = {
+  //當天五行是忌神：用喜用神的五行來平衡
+  balance: [
+    "今天{day}氣偏重，{color}幫你平衡",
+    "{day}氣有點旺，用{el}氣穩住步調",
+  ],
+  //當天五行正是喜用神：順勢加強
+  boost: [
+    "今天{el}氣正旺，剛好合你的命",
+    "{el}氣當令，{color}讓好運更順",
+  ],
+  //其他：補足命盤喜歡的五行
+  support: [
+    "你的命盤喜{el}，{color}幫你補足",
+    "今天用{el}氣補一補，心情更穩",
+  ],
+};
+
 //吉時開始時間 → 時段
 function periodOf(startHm) {
   const h = Number(String(startHm).split(":")[0]);
@@ -50,5 +71,6 @@ module.exports = {
   SUMMARY_BY_SPECIAL,
   WHISPER_BY_SPECIAL,
   WHISPER_GENERAL,
+  REASON,
   periodOf,
 };

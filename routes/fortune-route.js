@@ -44,8 +44,8 @@ router.post("/daily-info", async (req, res) => {
 
 //B-2 今日財運（八字）
 //  參數（JSON 或 form）：
-//    gender     "male" | "female"（必填）
 //    birthday   國曆生日 YYYY-MM-DD（必填）
+//    gender     "male" | "female"（選填；不影響這支 API 的任何結果）
 //    birthHour  時辰代碼 0–12（沿用 aAibo：0 早子、1 丑 … 11 亥、12 晚子）；null 或不帶 = 不知道
 //    date       台灣時間日期 YYYY-MM-DD（選填，預設今天；限今天前後 7 天）
 //  不保存、不記錄生日與性別，只即時計算
@@ -77,8 +77,8 @@ router.post("/daily-wealth", (req, res) => {
   let { birthHour, date } = req.body;
   const fail = (message) => res.status(400).send({ status: false, message });
 
-  if (gender !== "male" && gender !== "female") {
-    return fail("gender 必須是 male 或 female");
+  if (gender != null && gender !== "" && gender !== "male" && gender !== "female") {
+    return fail("gender 必須是 male 或 female，或不帶");
   }
 
   const today = taiwanToday();
@@ -105,7 +105,12 @@ router.post("/daily-wealth", (req, res) => {
   }
 
   try {
-    const data = getDailyWealth({ gender, birthday, birthHour, date });
+    const data = getDailyWealth({
+      birthday,
+      birthHour,
+      date,
+      gender: gender || undefined,
+    });
     return res.status(200).send({ status: true, message: "", data });
   } catch (e) {
     console.log("今日財運計算失敗：" + e.message);
