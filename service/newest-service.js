@@ -1,4 +1,5 @@
 const newestCrawer = require("../crawer/newest-crawer");
+const syncCurrentYearRecords = require("../crawer/record-crawer");
 
 let isFetchingLock = false; //狀態變數
 
@@ -28,6 +29,11 @@ const startFetching = () => {
       clearInterval(interal); //停止抓取
       console.log("停止抓取最新開獎結果");
       isFetchingLock = false; //重置狀態
+
+      //同步今年的歷史紀錄：補上當晚各獎項獎金，並以官方期號校正
+      syncCurrentYearRecords().catch((e) =>
+        console.log("歷史紀錄同步失敗：" + e.message)
+      );
     }, 60 * 60 * 1000); //持續一小時
   } else {
     if (isFetchingLock) {

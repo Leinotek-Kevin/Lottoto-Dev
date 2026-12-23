@@ -261,10 +261,57 @@ router.get("/stores", async (req, res) => {
 });
 
 //A-7 取得指定類型的歷史紀錄
+//  參數（form / json）：
+//    type  彩種代碼（必填）
+//    limit 回傳筆數（選填，上限 HISTORY_MAX_LIMIT）
+//    since 起始日期 YYYY/MM/DD 或 YYYY-MM-DD（選填，含當天）
+//    until 結束日期（選填，含當天）
+//  都不帶時，維持舊版行為：大樂透 / 威力彩 24 期，其他 30 期（舊版 app 依賴）
+//  有帶 since / until 而沒帶 limit 時，回傳區間內全部（仍受上限保護）
+const HISTORY_DEFAULT_LIMIT = { 0: 24, 1: 24 };
+const HISTORY_DEFAULT_LIMIT_OTHERS = 30;
+const HISTORY_MAX_LIMIT = 1200;
+
 router.post("/history-record", async (req, res) => {
-  let { type } = req.body;
+  let { type, limit, since, until } = req.body;
+
+  const sinceDate = since ? recordCrawer.normalizeDate(since) : "";
+  const untilDate = until ? recordCrawer.normalizeDate(until) : "";
+  if ((since && !sinceDate) || (until && !untilDate)) {
+    return res.status(400).send({
+      status: false,
+      message: "日期格式錯誤，請使用 YYYY/MM/DD",
+      data: [],
+    });
+  }
+
+  let maxCount;
+  if (limit != null && limit !== "") {
+    maxCount = Number(limit);
+    if (!Number.isInteger(maxCount) || maxCount < 1) {
+      return res.status(400).send({
+        status: false,
+        message: "limit 必須是正整數",
+        data: [],
+      });
+    }
+    maxCount = Math.min(maxCount, HISTORY_MAX_LIMIT);
+  } else if (sinceDate || untilDate) {
+    maxCount = HISTORY_MAX_LIMIT;
+  } else {
+    maxCount = HISTORY_DEFAULT_LIMIT[type] || HISTORY_DEFAULT_LIMIT_OTHERS;
+  }
+
+  //日期格式固定為 YYYY/MM/DD，可直接用字串比較
+  const query = { type };
+  if (sinceDate || untilDate) {
+    query.date = {};
+    if (sinceDate) query.date.$gte = sinceDate;
+    if (untilDate) query.date.$lte = untilDate;
+  }
+
   try {
-    const data = await Record.find({ type }).sort({ issue: -1 });
+    const data = await Record.find(query).sort({ issue: -1 }).limit(maxCount);
     const config = await Config.findOne({});
 
     if (data) {
@@ -335,11 +382,24 @@ router.post("/crawer-newest", async (req, res) => {
   return res.status(200).send({ status: true, message: "爬蟲資料成功" });
 });
 
-//重置並爬蟲所有類型的歷史開獎紀錄
-//這是可以直接抓取歷史開獎紀錄的API , 與排程的抓取網址不同
+//同步歷史開獎紀錄（auzonet 年度頁，以 { type, date } upsert，不會刪除資料）
+//  year：選填，西元年；不帶則同步今年
 router.post("/crawer-record", async (req, res) => {
-  recordCrawer();
-  return res.status(200).send({ status: true, message: "爬蟲資料成功" });
+  const { year } = req.body;
+  const targetYear = year ? Number(year) : recordCrawer.getTaiwanYear();
+
+  if (!Number.isInteger(targetYear) || targetYear < 2004 || targetYear > 2100) {
+    return res.status(400).send({ status: false, message: "year 輸入錯誤" });
+  }
+
+  try {
+    const summary = await recordCrawer.syncYear(targetYear);
+    return res
+      .status(200)
+      .send({ status: true, message: "同步完成", year: targetYear, summary });
+  } catch (e) {
+    return res.status(500).send({ status: false, message: "同步失敗" });
+  }
 });
 
 //設置指定爬蟲網址

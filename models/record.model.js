@@ -36,11 +36,25 @@ const recordSchema = new Schema({
     required: true,
   },
 
-  //獎金總額
+  //累積頭獎金額（大樂透 / 威力彩，最新開獎爬蟲寫入）
   prizeAmount: {
     type: String,
     default: "",
     required: false,
+  },
+
+  //各獎項中獎注數與每注獎金（大樂透 / 威力彩 / 今彩539；三、四星彩為空陣列）
+  //  [{ name: "頭獎", winners: 1, amount: 100000000 }, ...]
+  prizes: {
+    type: [
+      {
+        _id: false,
+        name: String,
+        winners: Number,
+        amount: Number,
+      },
+    ],
+    default: [],
   },
 
   //更新時間
@@ -49,8 +63,11 @@ const recordSchema = new Schema({
     default: Date.now,
   },
 });
-// 添加唯一複合索引
+// 查詢用索引（依期號排序）
 recordSchema.index({ type: 1, issue: -1 });
+
+// 唯一索引：同一彩種同一天只有一期，爬蟲以此 upsert 防止重複
+recordSchema.index({ type: 1, date: 1 }, { unique: true });
 
 // 添加唯一索引
 // recordSchema.index({ type: 1 }, { unique: true });
