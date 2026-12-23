@@ -4,7 +4,8 @@
 //  輸出：星等、總評、財位、吉時、幸運數字、幸運色與理由、財神悄悄話
 //
 //  依據：
-//    財位       當日財神方位（黃曆，只看當日日干；同一天每個人相同，只有 N/NE/E/S/SW 五種）
+//    財位       流日九星「八白財星」所在方位（每天換、八方位輪流；同一天每個人相同）
+//               八白入中宮（約每 9 天一次）沒有方向 → 改用當日財神方位（黃曆，依日干）
 //    星等       aAibo getDayFortune 的財運分數（日柱 × 個人命盤），換算 1–5 星
 //    特殊日     aAibo getDaySpecial（得財日、財損日等），影響文案
 //    吉時       當日黃道吉時 × 時辰五行是否為用神／喜神，取 07:00–23:00 之間最佳兩個
@@ -30,6 +31,11 @@ const ZODIAC = {
   子: "鼠", 丑: "牛", 寅: "虎", 卯: "兔", 辰: "龍", 巳: "蛇",
   午: "馬", 未: "羊", 申: "猴", 酉: "雞", 戌: "狗", 亥: "豬",
 };
+
+//洛書順飛：中宮之後依序 西北、正西、東北、正南、正北、西南、正東、東南
+//  中宮星為 c 時，第 k 步的宮位是 (c + k) 號星；八白在第 (8 - c) mod 9 步
+const LUO_SHU_PATH = [null, "NW", "W", "NE", "S", "N", "SW", "E", "SE"];
+const CHINESE_DIGITS = "一二三四五六七八九";
 
 //財神方位（八卦，lunar-javascript 回簡體）→ 八方位代碼
 const GUA_TO_DIRECTION = {
@@ -89,6 +95,18 @@ const pick = (arr, key) => arr[hash(key) % arr.length];
 const idx = (el) => WU_XING_ORDER.indexOf(el);
 const produces = (a, b) => (idx(a) + 1) % 5 === idx(b); //a 生 b
 const controls = (a, b) => (idx(a) + 2) % 5 === idx(b); //a 剋 b
+
+//今日財位：八白財星方位；入中宮時改用財神方位
+//  basis："eight_white"（八白財星）｜"wealth_god"（財神方位，八白入中宮的日子）
+function getWealthDirection(lunar) {
+  const center = CHINESE_DIGITS.indexOf(lunar.getDayNineStar().getNumber()) + 1;
+  const direction = LUO_SHU_PATH[(8 - center + 9) % 9];
+  if (direction) return { direction, basis: "eight_white" };
+  return {
+    direction: GUA_TO_DIRECTION[lunar.getDayPositionCai()],
+    basis: "wealth_god",
+  };
+}
 
 //財運分數（40–95）→ 星等
 function toStars(score) {
@@ -224,6 +242,7 @@ function getDailyWealth({ birthday, birthHour, date, gender }) {
     .replace("{color}", luckyColor.name);
 
   const luckyHours = getLuckyHours(lunar, luckyElements, seed);
+  const wealth = getWealthDirection(lunar);
 
   //悄悄話：有特殊日就用特殊日的句子
   const whisperSpecial = specialNames.find((s) => copy.WHISPER_BY_SPECIAL[s]);
@@ -242,7 +261,8 @@ function getDailyWealth({ birthday, birthHour, date, gender }) {
     hourAssumed,
     score,
     summary,
-    wealthDirection: GUA_TO_DIRECTION[lunar.getDayPositionCai()],
+    wealthDirection: wealth.direction,
+    wealthDirectionBasis: wealth.basis,
     luckyHours,
     luckyNumbers,
     luckyColor,
@@ -251,4 +271,10 @@ function getDailyWealth({ birthday, birthHour, date, gender }) {
   };
 }
 
-module.exports = { getDailyWealth, pickTodayElement, toStars, UNKNOWN_HOUR_SIGN };
+module.exports = {
+  getDailyWealth,
+  getWealthDirection,
+  pickTodayElement,
+  toStars,
+  UNKNOWN_HOUR_SIGN,
+};

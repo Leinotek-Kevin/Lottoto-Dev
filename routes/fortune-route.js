@@ -2,6 +2,7 @@ const router = require("express").Router();
 const Fortune = require("../models").fortune;
 const fortuneCrawer = require("../crawer/fortune-crawer");
 const { getDailyWealth } = require("../utils/bazi/daily-wealth");
+const { getHoroscope } = require("../utils/horoscope");
 
 router.use((req, res, next) => {
   console.log("正在接收一個跟運勢相關的 request");
@@ -42,12 +43,14 @@ router.post("/daily-info", async (req, res) => {
   }
 });
 
-//B-2 今日財運（八字）
+//B-2 今日財運（八字為主，附星座運勢）
 //  參數（JSON 或 form）：
 //    birthday   國曆生日 YYYY-MM-DD（必填）
 //    gender     "male" | "female"（選填；不影響這支 API 的任何結果）
 //    birthHour  時辰代碼 0–12（沿用 aAibo：0 早子、1 丑 … 11 亥、12 晚子）；null 或不帶 = 不知道
 //    date       台灣時間日期 YYYY-MM-DD（選填，預設今天；限今天前後 7 天）
+//  回傳：八字財運欄位 + horoscope（星座由生日換算；只含整體／愛情／工作／健康；
+//        沒有當天資料時為 null，app 只顯示財運）
 //  不保存、不記錄生日與性別，只即時計算
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_RANGE_DAYS = 7;
@@ -72,7 +75,7 @@ function parseDate(str) {
     : null;
 }
 
-router.post("/daily-wealth", (req, res) => {
+router.post("/daily-wealth", async (req, res) => {
   const { gender, birthday } = req.body;
   let { birthHour, date } = req.body;
   const fail = (message) => res.status(400).send({ status: false, message });
@@ -104,18 +107,28 @@ router.post("/daily-wealth", (req, res) => {
     return fail(`date 格式錯誤，或超出今天前後 ${DATE_RANGE_DAYS} 天`);
   }
 
+  let data;
   try {
-    const data = getDailyWealth({
+    data = getDailyWealth({
       birthday,
       birthHour,
       date,
       gender: gender || undefined,
     });
-    return res.status(200).send({ status: true, message: "", data });
   } catch (e) {
     console.log("今日財運計算失敗：" + e.message);
     return res.status(500).send({ status: false, message: "Server Error" });
   }
+
+  //星座運勢是輔助內容：查詢失敗不影響財運結果
+  try {
+    data.horoscope = await getHoroscope(birthday, date);
+  } catch (e) {
+    console.log("星座運勢查詢失敗：" + e.message);
+    data.horoscope = null;
+  }
+
+  return res.status(200).send({ status: true, message: "", data });
 });
 
 router.post("/crawer-fortune", async (req, res) => {
