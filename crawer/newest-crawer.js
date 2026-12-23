@@ -5,8 +5,6 @@ const cheerio = require("cheerio");
 const cloudmsg = require("../utils/cloudmsg-util");
 const { normalizeDate } = require("./record-crawer");
 
-const mongoose = require("mongoose");
-
 //爬取最新開獎資料並與最近一筆歷史資料比對
 //開獎資訊網址
 const drawUrls = [
@@ -22,26 +20,22 @@ const drawUrls = [
 
 //傳入彩券類型
 //0：大樂透 1:威力彩 2:今彩539 3:三合彩 4:四合彩 5:三星彩 6:四星彩
+//  資料庫連線由呼叫端負責（排程腳本或 server.js）
+//  等所有彩種都處理完（含寫入與推播）才 resolve；單一彩種失敗不影響其他彩種
 const analysis = async () => {
-  try {
-    //連結 mongoDB
-    mongoose
-      .connect(process.env.MONGODB_CONNECTION)
-      .then(() => {
-        console.log("連結到 mongoDB");
-      })
-      .catch((e) => {
-        console.log(e);
-      });
-
-    getBigAndPowerInfo(drawUrls[0], 0);
-    getBigAndPowerInfo(drawUrls[1], 1);
-    get539Info(drawUrls[2], 2);
-    getStarInfo(drawUrls[3], 5);
-    getStarInfo(drawUrls[3], 6);
-  } catch (e) {
-    console.log(e);
-  }
+  const jobs = [
+    ["大樂透", () => getBigAndPowerInfo(drawUrls[0], 0)],
+    ["威力彩", () => getBigAndPowerInfo(drawUrls[1], 1)],
+    ["今彩539", () => get539Info(drawUrls[2], 2)],
+    ["三星彩", () => getStarInfo(drawUrls[3], 5)],
+    ["四星彩", () => getStarInfo(drawUrls[3], 6)],
+  ];
+  const results = await Promise.allSettled(jobs.map(([, run]) => run()));
+  results.forEach((r, i) => {
+    if (r.status === "rejected") {
+      console.log(`最新開獎：${jobs[i][0]}抓取失敗：${r.reason?.message || r.reason}`);
+    }
+  });
 };
 
 //取得累計金額(大樂透/威力彩)
@@ -71,7 +65,7 @@ async function getBigAndPowerInfo(url, type) {
   //開獎特別號
   const specialNumber = $("div.outer-ball2b div.inner-ball").text().trim();
 
-  upsertLotteryInfo({
+  await upsertLotteryInfo({
     type,
     prizeAmount,
     date,
@@ -97,7 +91,7 @@ async function get539Info(url, type) {
     .get()
     .join(",");
 
-  upsertLotteryInfo({
+  await upsertLotteryInfo({
     type,
     prizeAmount: "",
     date,
@@ -135,7 +129,7 @@ async function getStarInfo(url, type) {
       .join(",");
   }
 
-  upsertLotteryInfo({
+  await upsertLotteryInfo({
     type,
     prizeAmount: "",
     date,
@@ -163,7 +157,7 @@ const upsertLotteryInfo = async (data) => {
     console.log("已經跨年了");
     const issue = String((nowYear - 1911) * 1000000 + 1);
     //將資料灌入 Newest Model
-    updateNewestAndRecord({
+    await updateNewestAndRecord({
       type,
       issue,
       date,
@@ -181,7 +175,7 @@ const upsertLotteryInfo = async (data) => {
       //如果年份相同，但日期不同 =>  將紀錄的期數 +1 給最新開獎作為期數
       const issue = String(Number(recordData.issue) + 1);
       //將資料灌入 Newest Model
-      updateNewestAndRecord({
+      await updateNewestAndRecord({
         type,
         issue,
         date,
@@ -211,7 +205,7 @@ const updateNewestAndRecord = async (data) => {
       { upsert: true, setDefaultsOnInsert: true }
     );
 
-    cloudmsg.sendMsgToTopic("newest", data);
+    await cloudmsg.sendMsgToTopic("newest", data);
   } catch (e) {
     console.log("新增或更新樂透資料錯誤！" + e);
   }

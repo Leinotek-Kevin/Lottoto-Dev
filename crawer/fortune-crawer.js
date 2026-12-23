@@ -1,21 +1,11 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 const Fortune = require("../models").fortune;
-const mongoose = require("mongoose");
 
 //每日運勢爬蟲
+//  資料庫連線由呼叫端負責（排程腳本或 server.js）
 const getAllFortuneInfo = async () => {
   try {
-    //連結 mongoDB
-    mongoose
-      .connect(process.env.MONGODB_CONNECTION)
-      .then(() => {
-        console.log("連結到 mongoDB");
-      })
-      .catch((e) => {
-        console.log(e);
-      });
-
     const today = getTaiwanDate();
 
     for (let i = 1; i < 13; i++) {
@@ -280,3 +270,4 @@ function isNotNullOrEmpty(str) {
 }
 
 module.exports = getAllFortuneInfo;
+module.exports.getTaiwanDate = getTaiwanDate;
