@@ -1,6 +1,11 @@
 const admin = require("./checkAdmin-util");
 const typeNames = ["大樂透", "威力彩", "今彩539", "", "", "三星彩", "四星彩"];
 
+//推播開關：設定 PUSH_ENABLED=false 時不發推播（開發站、本機測試用）
+//  預設照常發送，正式站不需要設定
+const isPushEnabled = () =>
+  String(process.env.PUSH_ENABLED || "").trim().toLowerCase() !== "false";
+
 class CloudMsgService {
   // 發送推播(針對設備)
   static async sendMsgToDevice(token, data) {
@@ -32,6 +37,11 @@ class CloudMsgService {
   // 發送推播(針對主題)
   static async sendMsgToTopic(topic, newData) {
     let { type, number } = newData;
+
+    if (!isPushEnabled()) {
+      console.log(`推播已停用（PUSH_ENABLED=false），略過 topic=${topic} type=${type}`);
+      return "推播已停用";
+    }
     let typeName = typeNames[Number(type)];
 
     if (type == 5) {

@@ -1,21 +1,11 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 const Fortune = require("../models").fortune;
-const mongoose = require("mongoose");
 
 //每日運勢爬蟲
+//  資料庫連線由呼叫端負責（排程腳本或 server.js）
 const getAllFortuneInfo = async () => {
   try {
-    //連結 mongoDB
-    mongoose
-      .connect(process.env.MONGODB_CONNECTION)
-      .then(() => {
-        console.log("連結到 mongoDB");
-      })
-      .catch((e) => {
-        console.log(e);
-      });
-
     const today = getTaiwanDate();
 
     for (let i = 1; i < 13; i++) {
@@ -265,20 +255,14 @@ const getAllFortuneInfo = async () => {
   }
 };
 
+//台灣今天 YYYY-MM-DD
+//  明確指定 Asia/Taipei，不受伺服器時區影響
+//  （舊寫法「現在 + 8 小時」只在 UTC 主機正確；在台灣時區的主機下午 4 點後會變成明天，
+//   而 PChome 明天的頁面沒有內容，導致整批資料被判定無效而跳過）
 function getTaiwanDate() {
-  // 獲取當前 UTC 時間
-  const now = new Date();
-
-  // 計算台灣的 UTC+8 時間
-  const taiwanTime = new Date(now.getTime() + 8 * 60 * 60 * 1000);
-
-  // 取得年份、月份和日期
-  const year = taiwanTime.getFullYear();
-  const month = String(taiwanTime.getMonth() + 1).padStart(2, "0"); // 月份從 0 開始
-  const day = String(taiwanTime.getDate()).padStart(2, "0");
-
-  // 返回格式化的日期
-  return `${year}-${month}-${day}`;
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(
+    new Date()
+  );
 }
 
 function isNotNullOrEmpty(str) {
@@ -286,3 +270,4 @@ function isNotNullOrEmpty(str) {
 }
 
 module.exports = getAllFortuneInfo;
+module.exports.getTaiwanDate = getTaiwanDate;
