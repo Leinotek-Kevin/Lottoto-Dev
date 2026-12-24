@@ -19,6 +19,8 @@
 | 新增 | B-2 今日財運 | 依八字計算今日財位、星等、吉時、幸運數字、幸運色、財神號碼，並附星座運勢 |
 | 新增 | C 開獎推播 | 依彩種分 topic，推播資料帶彩種、期數、日期、獎號 |
 | 新增 | 防濫用 | A-8、A-9、B-2 每個 IP 每分鐘上限 60 次，超過回 `429` |
+| 新增 | C-3 測試推播 | 開發站專用，發到 `test_` 開頭的 topic，不會推給真實用戶 |
+| 修改 | 推播測試 API | `/api/cloudmsg/*` 只在開發站啟用，正式站一律回 `404` |
 
 ## :memo: 共通說明
 
@@ -717,6 +719,70 @@ A-8、A-9、B-2 依來源 IP 限制請求次數：**每支 API 每分鐘 60 次*
 
 - `data` 的值都是字串，請自行轉型。
 - 用戶點推播時，可用 `type` 與 `issue` 直接開啟該期獎號。
+
+### C-3 測試推播（開發站專用）【新增】
+**Method : POST**
+**body：x-www-form-urlencoded 或 JSON**
+**Route：https://dev.lottoto.leinotek.com/api/cloudmsg/test-draw**
+
+用指定彩種最新一期的獎號發出一則測試推播，讓 app 不必等開獎，就能測試訂閱、接收與點擊開啟。
+
+- 只發到 `test_` 開頭的 topic，不會推給真實用戶：
+
+| 正式 topic | 測試 topic |
+| ---------- | ---------- |
+| `newest` | `test_newest` |
+| `draw_biglotto` | `test_draw_biglotto` |
+| `draw_power` | `test_draw_power` |
+| `draw_539` | `test_draw_539` |
+| `draw_star` | `test_draw_star` |
+
+- 測試機請改訂閱測試 topic；訂閱規則和正式 topic 相同（例：同時訂閱 `test_newest` 與 `test_draw_biglotto` 也只會收到一則）。
+- 推播內容和 C-2 相同，只有標題前面加上「【測試】」。
+- 只在開發站啟用；正式站呼叫會回 `404`。
+- 開發站不會發正式推播，每晚開獎時測試機收不到推播，請用這支 API 觸發。
+
+**Parameters：**
+
+| Name | Required/Optional | Parameters post | Note |
+| ---- | ----------------- | --------------- | ---- |
+| type | required | body | 0:大樂透 1:威力彩 2:今彩539 6:三星彩／四星彩 |
+
+**Response：**
+
+| Name | Description |
+| ---- | ----------- |
+| status | 狀態 |
+| message | 訊息 |
+| data { | 實際發出的推播內容 |
+| &nbsp;&nbsp;condition | 推播條件，例：`'test_newest' in topics \|\| 'test_draw_biglotto' in topics` |
+| &nbsp;&nbsp;notification { title, body } | 通知標題與內容 |
+| &nbsp;&nbsp;data { type, issue, date, number } | 推播資料（同 C-2） |
+| } | |
+
+**範例：** `type=0`
+
+```json
+{
+  "status": true,
+  "message": "測試推播已發送",
+  "data": {
+    "condition": "'test_newest' in topics || 'test_draw_biglotto' in topics",
+    "notification": {
+      "title": "【測試】《大樂透》 最新獎號更新囉✨",
+      "body": "快來看看你有沒有中獎！"
+    },
+    "data": {
+      "type": "0",
+      "issue": "115000116",
+      "date": "2026/12/22",
+      "number": "06,10,17,28,30,33"
+    }
+  }
+}
+```
+
+> 原本的 `/api/cloudmsg/device`、`/api/cloudmsg/topic` 推播測試 API 也改為只在開發站啟用。
 
 ---
 
