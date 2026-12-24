@@ -3,6 +3,7 @@ const Fortune = require("../models").fortune;
 const fortuneCrawer = require("../crawer/fortune-crawer");
 const { getDailyWealth } = require("../utils/bazi/daily-wealth");
 const { getHoroscope } = require("../utils/horoscope");
+const { createLimiter } = require("../utils/rate-limit");
 
 router.use((req, res, next) => {
   console.log("正在接收一個跟運勢相關的 request");
@@ -75,7 +76,7 @@ function parseDate(str) {
     : null;
 }
 
-router.post("/daily-wealth", async (req, res) => {
+router.post("/daily-wealth", createLimiter("今日財運"), async (req, res) => {
   const { gender, birthday } = req.body;
   let { birthHour, date } = req.body;
   const fail = (message) => res.status(400).send({ status: false, message });

@@ -12,6 +12,7 @@
 //    今日用色   當天天干五行 × 個人用神喜神 → 選一個今天最需要的五行（見 pickTodayElement）
 //    幸運色     今日用色五行的色系
 //    幸運數字   今日用色五行、另一個喜用神五行的河圖數尾數，取 1–38
+//    財神號碼   三種彩種各一組完整號碼：先放幸運數字，再從喜用神河圖尾數的號碼補滿
 //  同一人同一天、資料不變 → 結果固定。挑選同類選項（同色系的深淺、同尾數的十位數、
 //  模板句子）只用「生日 + 日期」雜湊，改性別或時辰不會讓這些隨意變動。
 //  不存任何資料：生日只用來即時計算
@@ -192,6 +193,44 @@ function getLuckyNumbers(todayElement, luckyElements, seed) {
   return numbers.sort((a, b) => a - b);
 }
 
+//財神給的號碼：大樂透、威力彩、今彩539 各一組完整號碼（app「帶入財神給的號碼」用）
+//  先放入今日幸運數字，不足的從喜用神五行的河圖尾數號碼補，再不足才用全部號碼
+//  威力彩第二區（1–8）取今日用色五行的河圖數
+const PICK_RULES = [
+  { type: 0, pick: 6, max: 49 },
+  { type: 1, pick: 6, max: 38, secondMax: 8 },
+  { type: 2, pick: 5, max: 39 },
+];
+
+function getLuckyPicks(todayElement, luckyElements, luckyNumbers, seed) {
+  const favorable = [todayElement, luckyElements.useful, ...luckyElements.like];
+  const digits = new Set(favorable.flatMap((el) => HE_TU_DIGITS[el]));
+
+  return PICK_RULES.map(({ type, pick: count, max, secondMax }) => {
+    const numbers = luckyNumbers.filter((n) => n <= max);
+    const fill = (pool) => {
+      pool = pool.filter((n) => !numbers.includes(n));
+      //依雜湊值排序，同一人同一天順序固定
+      pool.sort(
+        (a, b) => hash(`${seed}|pick|${type}|${a}`) - hash(`${seed}|pick|${type}|${b}`)
+      );
+      while (numbers.length < count && pool.length) numbers.push(pool.shift());
+    };
+    const all = Array.from({ length: max }, (_, i) => i + 1);
+    fill(all.filter((n) => digits.has(n % 10)));
+    fill(all);
+
+    const result = { type, numbers: numbers.sort((a, b) => a - b) };
+    if (secondMax) {
+      const pool = HE_TU_DIGITS[todayElement].filter((n) => n >= 1 && n <= secondMax);
+      result.secondNumber = pool.length
+        ? pick(pool, `${seed}|second`)
+        : (hash(`${seed}|second`) % secondMax) + 1;
+    }
+    return result;
+  });
+}
+
 /**
  * @param {object} input
  * @param {string} input.birthday  YYYY-MM-DD（國曆）
@@ -236,6 +275,7 @@ function getDailyWealth({ birthday, birthHour, date, gender }) {
   const today = pickTodayElement(dayElement, luckyElements);
   const luckyColor = pick(COLORS[today.element], `${seed}|color`);
   const luckyNumbers = getLuckyNumbers(today.element, luckyElements, seed);
+  const luckyPicks = getLuckyPicks(today.element, luckyElements, luckyNumbers, seed);
   const luckyReason = pick(copy.REASON[today.mode], `${seed}|reason`)
     .replace("{day}", today.dayElement)
     .replace("{el}", today.element)
@@ -265,6 +305,7 @@ function getDailyWealth({ birthday, birthHour, date, gender }) {
     wealthDirectionBasis: wealth.basis,
     luckyHours,
     luckyNumbers,
+    luckyPicks,
     luckyColor,
     luckyReason,
     whisper,
