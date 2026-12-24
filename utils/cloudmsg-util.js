@@ -20,20 +20,28 @@ const DRAW_TOPICS = {
   6: { topic: "draw_star", name: "三星彩、四星彩" },
 };
 
+//測試推播：topic 一律加上這個前綴（test_newest、test_draw_biglotto …）
+//  app 測試版訂閱加了前綴的 topic，就能完整測試訂閱邏輯，不會推給真實用戶
+const TEST_TOPIC_PREFIX = "test_";
+const isPushTestEnabled = () =>
+  String(process.env.PUSH_TEST_ENABLED || "").trim().toLowerCase() === "true";
+
 /**
  * 組出開獎推播訊息；不需推播的彩種回 null
  *  data 欄位一律為字串（FCM 規定）；不可帶 topic 欄位：
  *  舊版 Android 收到 data.topic === "newest" 時會自行再顯示一則通知，造成重複
  * @param {{type:number|string, issue:string, date:string, number:string}} draw
+ * @param {{test?: boolean}} [options]  test：發到測試 topic，標題加上【測試】
  */
-function buildDrawMessage({ type, issue, date, number }) {
+function buildDrawMessage({ type, issue, date, number }, { test = false } = {}) {
   const target = DRAW_TOPICS[Number(type)];
   if (!target) return null;
 
+  const prefix = test ? TEST_TOPIC_PREFIX : "";
   return {
-    condition: `'${LEGACY_TOPIC}' in topics || '${target.topic}' in topics`,
+    condition: `'${prefix}${LEGACY_TOPIC}' in topics || '${prefix}${target.topic}' in topics`,
     notification: {
-      title: `《${target.name}》 最新獎號更新囉✨`,
+      title: `${test ? "【測試】" : ""}《${target.name}》 最新獎號更新囉✨`,
       body: "快來看看你有沒有中獎！",
     },
     data: {
@@ -140,7 +148,26 @@ async function sendDrawNotification(draw) {
   }
 }
 
+// 發送測試開獎推播：只發到 test_ 開頭的 topic，不受 PUSH_ENABLED 影響
+//  呼叫端須先確認 isPushTestEnabled()
+async function sendTestDrawNotification(draw) {
+  const message = buildDrawMessage(draw, { test: true });
+  if (!message) return { ok: false, result: "此彩種不發推播" };
+
+  try {
+    const response = await admin.messaging().send(message);
+    console.log(`測試推播成功：${message.condition} ${draw.issue}`, response);
+    return { ok: true, result: response, condition: message.condition, message };
+  } catch (e) {
+    console.log("測試推播失敗", e);
+    return { ok: false, result: String(e) };
+  }
+}
+
 CloudMsgService.sendDrawNotification = sendDrawNotification;
+CloudMsgService.sendTestDrawNotification = sendTestDrawNotification;
+CloudMsgService.isPushTestEnabled = isPushTestEnabled;
+CloudMsgService.TEST_TOPIC_PREFIX = TEST_TOPIC_PREFIX;
 CloudMsgService.buildDrawMessage = buildDrawMessage;
 CloudMsgService.DRAW_TOPICS = DRAW_TOPICS;
 CloudMsgService.LEGACY_TOPIC = LEGACY_TOPIC;
