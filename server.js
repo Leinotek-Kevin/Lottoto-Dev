@@ -19,6 +19,8 @@ mongoose
   });
 
 //middlewares
+//Heroku 經過一層 router，信任它帶的 X-Forwarded-For，限流才拿得到使用者真實 IP
+app.set("trust proxy", 1);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors());

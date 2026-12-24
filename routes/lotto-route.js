@@ -9,6 +9,9 @@ const CrawerUrl = require("../models").crawerUrl;
 const Config = require("../models").config;
 const newestCrawer = require("../crawer/force-newest-crawer.js");
 const recordCrawer = require("../crawer/record-crawer");
+const numberCheck = require("../utils/number-check");
+const storesNearby = require("../utils/stores-nearby");
+const { createLimiter } = require("../utils/rate-limit");
 
 //A-1 獲取最新的開獎獎號
 router.get("/newest", async (req, res) => {
@@ -260,6 +263,74 @@ router.get("/stores", async (req, res) => {
   }
 });
 
+//A-6b 財位投注站：使用者位置往指定方位、範圍內的投注站，由近到遠
+//  參數（JSON 或 form）：
+//    latitude, longitude  使用者位置（必填）
+//    direction            財位 N、NE、E、SE、S、SW、W、NW（選填；不帶則不篩方位）
+//    radius               範圍（公尺，預設 3000，上限 20000）
+//    limit                筆數（預設 20，上限 100）
+//  用 POST 是為了不讓位置出現在網址與 router log；不保存、不記錄位置
+const NEARBY_DEFAULT_RADIUS = 3000;
+const NEARBY_MAX_RADIUS = 20000;
+const NEARBY_DEFAULT_LIMIT = 20;
+const NEARBY_MAX_LIMIT = 100;
+
+router.post("/stores-nearby", createLimiter("財位投注站"), async (req, res) => {
+  const fail = (message) => res.status(400).send({ status: false, message });
+  const optionalInt = (value, def, max) => {
+    if (value == null || value === "") return def;
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+  };
+
+  const latitude = Number(req.body.latitude);
+  const longitude = Number(req.body.longitude);
+  if (
+    req.body.latitude == null || req.body.latitude === "" ||
+    req.body.longitude == null || req.body.longitude === "" ||
+    !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+    Math.abs(latitude) > 90 || Math.abs(longitude) > 180
+  ) {
+    return fail("latitude、longitude 格式錯誤");
+  }
+
+  const direction = req.body.direction || null;
+  if (direction && !storesNearby.DIRECTIONS.includes(direction)) {
+    return fail("direction 必須是 N、NE、E、SE、S、SW、W、NW，或不帶");
+  }
+
+  const radius = optionalInt(req.body.radius, NEARBY_DEFAULT_RADIUS, NEARBY_MAX_RADIUS);
+  if (radius == null) return fail(`radius 必須是 1–${NEARBY_MAX_RADIUS} 的整數（公尺）`);
+  const limit = optionalInt(req.body.limit, NEARBY_DEFAULT_LIMIT, NEARBY_MAX_LIMIT);
+  if (limit == null) return fail(`limit 必須是 1–${NEARBY_MAX_LIMIT} 的整數`);
+
+  try {
+    const candidates = await Store.find(
+      storesNearby.boundingBox(latitude, longitude, radius)
+    )
+      .select("name location latitude longitude winTime")
+      .lean();
+
+    const data = storesNearby.filterStores(candidates, {
+      latitude,
+      longitude,
+      direction,
+      radiusMeters: radius,
+      limit,
+    });
+    return res.status(200).send({
+      status: true,
+      message: "",
+      direction,
+      radius,
+      data,
+    });
+  } catch (e) {
+    console.log("財位投注站查詢失敗：" + e.message);
+    return res.status(500).send({ status: false, message: "Server Error" });
+  }
+});
+
 //A-7 取得指定類型的歷史紀錄
 //  參數（form / json）：
 //    type  彩種代碼（必填）
@@ -334,6 +405,70 @@ router.post("/history-record", async (req, res) => {
       status: false,
       message: "Server Error",
     });
+  }
+});
+
+//A-7b 買前健檢：號碼組合分析＋「如果近 N 個月每期都買」回測
+//  參數（JSON 或 form）：
+//    type          0 大樂透、1 威力彩、2 今彩539
+//    numbers       號碼，陣列 [3,8,12,19,27,41] 或字串 "03,08,12,19,27,41"
+//    secondNumber  威力彩第二區（1–8），其他彩種不用帶
+//    months        回測幾個月（1–12，預設 3）
+//  所有計算都在後端，app 只負責顯示
+const CHECK_DEFAULT_MONTHS = 3;
+const CHECK_MAX_MONTHS = 12;
+
+//台灣今天往前推 months 個月，回 YYYY/MM/DD（月底日不存在時退到該月最後一天）
+function monthsAgo(months) {
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date());
+  const [y, m, d] = today.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m - 1 - months + 1, 0)).getUTCDate();
+  const t = new Date(Date.UTC(y, m - 1 - months, Math.min(d, lastDay)));
+  return t.toISOString().slice(0, 10).replace(/-/g, "/");
+}
+
+router.post("/number-check", createLimiter("買前健檢"), async (req, res) => {
+  const fail = (message) => res.status(400).send({ status: false, message });
+
+  const type = Number(req.body.type);
+  const raw = req.body.numbers;
+  const numbers = Array.isArray(raw)
+    ? raw.map(Number)
+    : numberCheck.parseNumbers(raw);
+  const secondNumber =
+    req.body.secondNumber == null || req.body.secondNumber === ""
+      ? null
+      : Number(req.body.secondNumber);
+
+  const error = numberCheck.validate(type, numbers, secondNumber);
+  if (error) return fail(error);
+
+  let months = CHECK_DEFAULT_MONTHS;
+  if (req.body.months != null && req.body.months !== "") {
+    months = Number(req.body.months);
+    if (!Number.isInteger(months) || months < 1 || months > CHECK_MAX_MONTHS) {
+      return fail(`months 必須是 1–${CHECK_MAX_MONTHS} 的整數`);
+    }
+  }
+
+  try {
+    const since = monthsAgo(months);
+    const records = await Record.find({ type, date: { $gte: since } })
+      .select("issue date number specialNumber prizes")
+      .lean();
+
+    const data = {
+      type,
+      secondNumber: type === 1 ? secondNumber : null,
+      months,
+      analysis: numberCheck.analyze(type, numbers),
+      history: numberCheck.backtest(type, numbers, secondNumber, records),
+      note: "過去的結果不影響下一期，每組號碼的中獎機會都一樣。",
+    };
+    return res.status(200).send({ status: true, message: "", data });
+  } catch (e) {
+    console.log("買前健檢失敗：" + e.message);
+    return res.status(500).send({ status: false, message: "Server Error" });
   }
 });
 
