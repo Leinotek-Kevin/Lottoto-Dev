@@ -33,7 +33,9 @@ const analysis = async () => {
   const results = await Promise.allSettled(jobs.map(([, run]) => run()));
   results.forEach((r, i) => {
     if (r.status === "rejected") {
-      console.log(`最新開獎：${jobs[i][0]}抓取失敗：${r.reason?.message || r.reason}`);
+      console.log(
+        `最新開獎：${jobs[i][0]}抓取失敗：${r.reason?.message || r.reason}`,
+      );
     }
   });
 };
@@ -202,10 +204,11 @@ const updateNewestAndRecord = async (data) => {
     await Record.findOneAndUpdate(
       { type, date: data.date },
       { $set: data },
-      { upsert: true, setDefaultsOnInsert: true }
+      { upsert: true, setDefaultsOnInsert: true },
     );
 
-    await cloudmsg.sendMsgToTopic("newest", data);
+    //依彩種推播（舊版 newest 訂閱者也會收到，且每支手機只收一次）
+    await cloudmsg.sendDrawNotification(data);
   } catch (e) {
     console.log("新增或更新樂透資料錯誤！" + e);
   }
